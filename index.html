@@ -385,7 +385,7 @@ header h1{font-size:18px;line-height:1.2}
 
 <script>
 "use strict";
-const APP_VERSION = "2.4.3";
+const APP_VERSION = "2.4.4";
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("pd_"+k); return v===null? d : JSON.parse(v);}catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem("pd_"+k, JSON.stringify(v)); }catch(e){} }
@@ -1654,9 +1654,33 @@ async function loadAll(){
   route();
   const ready = Promise.all([loadUpdated(), loadManual().then(() => render()), ...EXERCISES.filter(ex => !ex.manual).map(ex => Promise.all([loadOne(ex), loadReview(ex)]).then(() => { applyReview(ex.id); if (!S.ex || S.ex === ex.id) render(); }))]);
   await ready;
+  lastSig = sigNow();
   render();
   S.wkP = loadWeek();
 }
+/* keep every page current while the app is open: check every 2 minutes and whenever the app comes back to the screen.
+   Only updated.json (tiny) is checked; the data is reloaded only when something was actually published. */
+let refreshing = false, lastSig = null;
+const sigNow = () => JSON.stringify(S.U || {});
+async function refreshData(force){
+  if (refreshing || document.hidden) return;
+  const busy = document.querySelector(".modal.on") || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
+  refreshing = true;
+  try {
+    await loadUpdated();
+    const sig = sigNow();
+    if (!force && sig === lastSig) return;
+    if (busy) return;
+    lastSig = sig;
+    const y = window.scrollY;
+    await Promise.all([loadManual(), ...EXERCISES.filter(ex => !ex.manual && !(S.D[ex.id] || {}).isLocal).map(ex => Promise.all([loadOne(ex), loadReview(ex)]).then(() => applyReview(ex.id)))]);
+    render(); window.scrollTo(0, y);
+    S.wkP = loadWeek();
+  } catch (_) {} finally { refreshing = false; }
+}
+setInterval(() => refreshData(false), 120000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshData(false); checkVersion(); } });
+window.addEventListener("focus", () => refreshData(false));
 /* pick up a newer app version right away instead of waiting for the browser cache */
 async function checkVersion(){
   try {
