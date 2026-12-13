@@ -265,6 +265,11 @@ header h1{font-size:18px;line-height:1.2}
 .exstats i{position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px}
 .exstats b{display:block;font-size:17px}.exstats small{font-size:11px;color:var(--muted)}
 .exfoot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;margin-top:10px;font-size:12px;color:var(--muted)}
+.exreopen{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-top:8px;background:#fff7ea;border:1px solid #f4dfb8;border-left:4px solid #c2410c;border-radius:10px;padding:8px 10px;color:#7a3410;font-size:13px}
+.exreopen b{font-size:17px;color:#c2410c}.exreopen small{color:#8a5a3a;font-size:12px}
+.rptcard{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:#fff;border:1px solid var(--line);border-left:4px solid #c2410c;border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.rptcard b{display:block;font-size:14px}.rptcard small{color:var(--muted);font-size:12px}
+.rptcard a{white-space:nowrap;text-decoration:none;background:#1f6f43;color:#fff;font-weight:700;font-size:13px;padding:9px 14px;border-radius:10px}
 .exfoot .warnt{color:var(--warn);font-weight:700}
 .exempty{color:var(--muted);padding:18px 0}
 .exopen{margin-top:12px;text-align:right;font-weight:800;color:var(--c);font-size:14px}
@@ -385,7 +390,7 @@ header h1{font-size:18px;line-height:1.2}
 
 <script>
 "use strict";
-const APP_VERSION = "2.4.4";
+const APP_VERSION = "2.5.0";
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("pd_"+k); return v===null? d : JSON.parse(v);}catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem("pd_"+k, JSON.stringify(v)); }catch(e){} }
@@ -850,6 +855,26 @@ function weekStrip(){
   return `<div class="wkstrip"><b>Change since last week</b> · compared with status on <b>${wkLabel()}</b>
     <span class="lgd"><em class="wdl g">▲ better</em><em class="wdl b">▼ worse</em><em class="wdl n">▲ change</em></span></div>`;
 }
+/* Submitted -> In progress report: reopened.json (moves) and reopened.xlsx (Excel), both kept up to date by the sync */
+async function loadReopened(){
+  try { const r = await fetch("reopened.json?t=" + Date.now(), { cache: "no-store" }); S.RO = r.ok ? await r.json() : null; } catch (_) { S.RO = null; }
+}
+function reopenStats(ex){
+  if (!S.RO || ex.manual) return null;
+  const ev = (S.RO.events || []).filter(e => e.file === ex.file); if (!ev.length) return { n: 0, p: 0, still: 0, wk: 0 };
+  const cur = new Map(((S.D[ex.id] || {}).all || []).map(p => [upnKey(p.upn), p.status]));
+  const ids = [...new Set(ev.map(e => upnKey(e.id)))];
+  const since = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  return { n: ev.length, p: ids.length, still: ids.filter(k => cur.get(k) === "IN PROGRESS").length, wk: new Set(ev.filter(e => e.d1 > since).map(e => upnKey(e.id))).size };
+}
+function reopenLine(ex){
+  const r = reopenStats(ex); if (!r) return "";
+  return `<div class="exreopen"><span>↩ Submitted → In progress</span><b>${fmt(r.p)}</b><small>projects</small>${r.wk ? `<em class="wdl b">+${fmt(r.wk)} this week</em>` : ""}<small>· ${fmt(r.still)} still in progress</small></div>`;
+}
+function reportCard(){
+  if (!S.RO) return "";
+  return `<div class="rptcard"><div><b>↩ Submitted → In progress report</b><small>All ratings · summary and project details · updated ${S.RO.updated ? istStamp(S.RO.updated) : ""}</small></div><a href="reopened.xlsx?t=${encodeURIComponent(S.RO.updated || "")}" download="Submitted_to_InProgress_report.xlsx">⬇ Excel</a></div>`;
+}
 function renderHome(){
   const app = $("#app");
   const rows = EXERCISES.map(ex => ({ ex, d: S.D[ex.id] || {}, c: exCounts(ex) }));
@@ -869,11 +894,13 @@ function renderHome(){
         ${STATUSES.map(s => `<div><i style="background:${s.c}"></i><b>${fmt(c[s.k] || 0)}</b>${(w => w ? dl(c[s.k] || 0, w.c[s.k] || 0, GOOD[s.k]) : "")(wk(ex.id))}<small>${s.label} · ${pct(c[s.k] || 0, c.total)}%</small></div>`).join("")}
       </div>
       ${sharedLine(ex.id, d.all, c)}
+      ${reopenLine(ex)}
       <div class="exfoot"><span class="${c.stale ? "warnt" : ""}">⚠ ${nTxt(c.stale)} in progress, no update &gt; ${S.staleDays}d ${(w => w ? dl(c.stale, w.c.stale, false) : "")(wk(ex.id))}</span><span>${ex.manual ? "Figures" : "Data"} as of ${fdate(exAsOf(ex))}</span></div>`
       : `<div class="exempty">${ex.manual ? "Figures not entered yet" : d.err ? "No data published yet" : "Loading…"}</div>`}
       <div class="exopen">${ex.manual ? "Open summary ›" : "Open dashboard ›"}</div>
     </button>`).join("")}
   </div>
+  ${reportCard()}
   <div class="card">
     <h2>At a glance<span class="note">each row is a separate exercise${S.W && S.W.target ? ` · ▲▼ = change since ${wkLabel()}` : ""}</span></h2>
     <div class="tscroll"><table class="grp cmp">
@@ -1652,7 +1679,7 @@ async function markUpdated(paths){
 }
 async function loadAll(){
   route();
-  const ready = Promise.all([loadUpdated(), loadManual().then(() => render()), ...EXERCISES.filter(ex => !ex.manual).map(ex => Promise.all([loadOne(ex), loadReview(ex)]).then(() => { applyReview(ex.id); if (!S.ex || S.ex === ex.id) render(); }))]);
+  const ready = Promise.all([loadUpdated(), loadReopened(), loadManual().then(() => render()), ...EXERCISES.filter(ex => !ex.manual).map(ex => Promise.all([loadOne(ex), loadReview(ex)]).then(() => { applyReview(ex.id); if (!S.ex || S.ex === ex.id) render(); }))]);
   await ready;
   lastSig = sigNow();
   render();
@@ -1673,7 +1700,7 @@ async function refreshData(force){
     if (busy) return;
     lastSig = sig;
     const y = window.scrollY;
-    await Promise.all([loadManual(), ...EXERCISES.filter(ex => !ex.manual && !(S.D[ex.id] || {}).isLocal).map(ex => Promise.all([loadOne(ex), loadReview(ex)]).then(() => applyReview(ex.id)))]);
+    await Promise.all([loadReopened(), loadManual(), ...EXERCISES.filter(ex => !ex.manual && !(S.D[ex.id] || {}).isLocal).map(ex => Promise.all([loadOne(ex), loadReview(ex)]).then(() => applyReview(ex.id)))]);
     render(); window.scrollTo(0, y);
     S.wkP = loadWeek();
   } catch (_) {} finally { refreshing = false; }
