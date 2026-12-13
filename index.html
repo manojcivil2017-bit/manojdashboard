@@ -266,7 +266,8 @@ header h1{font-size:18px;line-height:1.2}
 .exstats b{display:block;font-size:17px}.exstats small{font-size:11px;color:var(--muted)}
 .exfoot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;margin-top:10px;font-size:12px;color:var(--muted)}
 .exreopen{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-top:8px;background:#fff7ea;border:1px solid #f4dfb8;border-left:4px solid #c2410c;border-radius:10px;padding:8px 10px;color:#7a3410;font-size:13px}
-.exreopen b{font-size:17px;color:#c2410c}.exreopen small{color:#8a5a3a;font-size:12px}
+.exreopen b{font-size:17px;color:#c2410c}
+.exreopen .rdl{margin-left:auto;align-self:center;background:#1f6f43;color:#fff;font-weight:700;font-size:12px;padding:6px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}.exreopen small{color:#8a5a3a;font-size:12px}
 .rptcard{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:#fff;border:1px solid var(--line);border-left:4px solid #c2410c;border-radius:14px;padding:12px 14px;margin-bottom:12px}
 .rptcard b{display:block;font-size:14px}.rptcard small{color:var(--muted);font-size:12px}
 .rptcard a{white-space:nowrap;text-decoration:none;background:#1f6f43;color:#fff;font-weight:700;font-size:13px;padding:9px 14px;border-radius:10px}
@@ -390,7 +391,7 @@ header h1{font-size:18px;line-height:1.2}
 
 <script>
 "use strict";
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "2.5.1";
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem("pd_"+k); return v===null? d : JSON.parse(v);}catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem("pd_"+k, JSON.stringify(v)); }catch(e){} }
@@ -869,11 +870,11 @@ function reopenStats(ex){
 }
 function reopenLine(ex){
   const r = reopenStats(ex); if (!r) return "";
-  return `<div class="exreopen"><span>↩ Submitted → In progress</span><b>${fmt(r.p)}</b><small>projects</small>${r.wk ? `<em class="wdl b">+${fmt(r.wk)} this week</em>` : ""}<small>· ${fmt(r.still)} still in progress</small></div>`;
+  return `<div class="exreopen"><span>↩ Submitted → In progress</span><b>${fmt(r.p)}</b><small>projects</small>${r.wk ? `<em class="wdl b">+${fmt(r.wk)} this week</em>` : ""}<small>· ${fmt(r.still)} still in progress</small>${(S.RO.per || []).includes(ex.id) ? `<span class="rdl" role="button" tabindex="0" data-dl="${ex.id}">⬇ Excel</span>` : ""}</div>`;
 }
 function reportCard(){
   if (!S.RO) return "";
-  return `<div class="rptcard"><div><b>↩ Submitted → In progress report</b><small>All ratings · summary and project details · updated ${S.RO.updated ? istStamp(S.RO.updated) : ""}</small></div><a href="reopened.xlsx?t=${encodeURIComponent(S.RO.updated || "")}" download="Submitted_to_InProgress_report.xlsx">⬇ Excel</a></div>`;
+  return `<div class="rptcard"><div><b>↩ Submitted → In progress report</b><small>All ratings combined · summary and project details · updated ${S.RO.updated ? istStamp(S.RO.updated) : ""}</small></div><a href="reopened.xlsx?t=${encodeURIComponent(S.RO.updated || "")}" download="Submitted_to_InProgress_report.xlsx">⬇ Excel</a></div>`;
 }
 function renderHome(){
   const app = $("#app");
@@ -918,6 +919,14 @@ function renderHome(){
   </div>
   <div class="foot">Latest update across exercises: ${latestStamp([...EXERCISES.filter(e => !e.manual).map(e => e.file), "shared.json", ...EXERCISES.map(e => reviewFile(e.id))]) || fdate(lu)} · v${APP_VERSION} · ${$("#btnUpload") ? "Admin" : `<a href="#" id="lnkLogin" style="color:inherit">Admin login</a>`}</div>`;
   document.querySelectorAll("#app [data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+  document.querySelectorAll("#app [data-dl]").forEach(b => b.onclick = b.onkeydown = e => {
+    if (e.type === "keydown" && e.key !== "Enter") return;
+    e.stopPropagation(); e.preventDefault();
+    const ex = exById(b.dataset.dl), a = document.createElement("a");
+    a.href = `reopened-${ex.id}.xlsx?t=${encodeURIComponent(S.RO.updated || "")}`;
+    a.download = `Submitted_to_InProgress_${ex.org}_${ex.name.replace(/[^A-Za-z0-9]+/g, "_")}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+  });
   bindLogin();
 }
 function renderManual(ex){
